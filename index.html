@@ -1,0 +1,1827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CampusLoop | School Circular Exchange & Student Marketplace</title>
+  <meta name="description" content="CampusLoop is the school-verified circular exchange for rotating textbooks, calculators, and sports gear across classes and campuses." />
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- React, ReactDOM & Babel -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Supabase JS Client -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- Plus Jakarta Sans Font -->
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // ========================================================
+    // 1. CONFIGURE YOUR SUPABASE KEYS & REAL UPI HANDLE HERE
+    // ========================================================
+    const SUPABASE_URL = "https://ttbujqhrkulffopbcduc.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable__cJiwgEEdmxAU6qvI7bTuQ_tWfCcMow";
+    const PLATFORM_UPI_ID = "thiyagarajank1980@okicici";
+    const PLATFORM_NAME = "CampusLoop";
+
+    const supabaseClient =
+      SUPABASE_URL.startsWith("http")
+        ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+        : null;
+
+    const CATEGORY_IMAGES = {
+      "Books & Notes": "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=700&q=80",
+      "Gadgets & Calculators": "https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?auto=format&fit=crop&w=700&q=80",
+      "Sports Gear": "https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?auto=format&fit=crop&w=700&q=80",
+      "Uniforms & Merch": "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=700&q=80"
+    };
+
+    const SWAPCOIN_PACKS = [
+      { id: "starter", coins: 100, priceINR: 50, label: "Starter Pack" },
+      { id: "standard", coins: 250, priceINR: 110, label: "Exam Prep Pack" },
+      { id: "pro", coins: 600, priceINR: 250, label: "Campus Pro Pack" }
+    ];
+
+    function App() {
+      // Check if URL has ?approve_token=... (1-Tap Parent Approval Mode)
+      const urlParams = new URLSearchParams(window.location.search);
+      const approveTokenParam = urlParams.get("approve_token");
+
+      // Parent Approval Screen State
+      const [parentApprovalListing, setParentApprovalListing] = useState(null);
+      const [parentPhoneLast4, setParentPhoneLast4] = useState("");
+      const [parentApprovalDone, setParentApprovalDone] = useState(false);
+      const [parentApprovalError, setParentApprovalError] = useState("");
+      const [loadingParentCard, setLoadingParentCard] = useState(Boolean(approveTokenParam));
+
+      // Student Authentication State
+      const [currentUser, setCurrentUser] = useState(null);
+      const [currentSchool, setCurrentSchool] = useState(null);
+
+      // Login Form State
+      const [loginName, setLoginName] = useState("");
+      const [loginRoll, setLoginRoll] = useState("");
+      const [loginClass, setLoginClass] = useState("Class 11 - Sec B");
+      const [loginParentPhone, setLoginParentPhone] = useState("");
+      const [loginSchoolCode, setLoginSchoolCode] = useState("");
+      const [loginUpiOptional, setLoginUpiOptional] = useState("");
+      const [loginAppOptional, setLoginAppOptional] = useState("FamPay");
+      const [loginError, setLoginError] = useState("");
+      const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+      // Live Database State
+      const [activeTab, setActiveTab] = useState("browse");
+      const [listings, setListings] = useState([]);
+      const [classes, setClasses] = useState([]);
+      const [transactions, setTransactions] = useState([]);
+      const [currentUserCoins, setCurrentUserCoins] = useState(0);
+      const [treasuryCoins, setTreasuryCoins] = useState(0);
+      const [treasuryINR, setTreasuryINR] = useState(0);
+      const [linkedUpi, setLinkedUpi] = useState("");
+      const [paymentApp, setPaymentApp] = useState("FamPay");
+
+      // Filters & Modals
+      const [selectedClassFilter, setSelectedClassFilter] = useState("ALL");
+      const [filterCurrency, setFilterCurrency] = useState("All");
+      const [searchQuery, setSearchQuery] = useState("");
+      const [showWalletModal, setShowWalletModal] = useState(false);
+      const [walletTab, setWalletTab] = useState("topup");
+      const [tempUpi, setTempUpi] = useState("");
+      const [tempApp, setTempApp] = useState("FamPay");
+      const [selectedPack, setSelectedPack] = useState(SWAPCOIN_PACKS[1]);
+      const [topupTxRef, setTopupTxRef] = useState("");
+      const [unlockModalItem, setUnlockModalItem] = useState(null);
+      const [upiRefInput, setUpiRefInput] = useState("");
+
+      // Class Hub State
+      const [activeClassCode, setActiveClassCode] = useState("");
+      const [joinCodeInput, setJoinCodeInput] = useState("");
+      const [newClassCode, setNewClassCode] = useState("");
+      const [newClassName, setNewClassName] = useState("");
+      const [newCoordinator, setNewCoordinator] = useState("");
+      const [newDriveTitle, setNewDriveTitle] = useState("");
+      const [newDriveInstruction, setNewDriveInstruction] = useState("");
+
+      // Listing Form State
+      const [title, setTitle] = useState("");
+      const [category, setCategory] = useState("Books & Notes");
+      const [mode, setMode] = useState("Sell");
+      const [currency, setCurrency] = useState("SwapCoins");
+      const [numericValue, setNumericValue] = useState("");
+      const [swapTarget, setSwapTarget] = useState("");
+      const [locality, setLocality] = useState("");
+      const [listingClassCode, setListingClassCode] = useState("");
+      const [uploadedImage, setUploadedImage] = useState("");
+      const [listingTxRef, setListingTxRef] = useState("");
+      const [formMessage, setFormMessage] = useState(null);
+      const [isSubmitting, setIsSubmitting] = useState(false);
+
+      // Load 1-Tap Parent Approval Card if ?approve_token=... is in the URL
+      useEffect(() => {
+        if (!approveTokenParam || !supabaseClient) {
+          setLoadingParentCard(false);
+          return;
+        }
+        async function fetchApprovalListing() {
+          const { data, error } = await supabaseClient
+            .from("listings")
+            .select("*")
+            .eq("approval_token", approveTokenParam)
+            .single();
+          if (data) {
+            setParentApprovalListing(data);
+            if (data.parent_approved) setParentApprovalDone(true);
+          } else {
+            setParentApprovalError("Invalid or expired parent approval link.");
+          }
+          setLoadingParentCard(false);
+        }
+        fetchApprovalListing();
+      }, [approveTokenParam]);
+
+      // Fetch live school data from Supabase after student logs in
+      const syncCampusData = async (schoolCode, rollNo) => {
+        if (!supabaseClient) return;
+
+        // 1. Fetch Student Wallet
+        const { data: walletData } = await supabaseClient
+          .from("wallets")
+          .select("*")
+          .eq("roll_no", rollNo)
+          .single();
+        if (walletData) {
+          setCurrentUserCoins(walletData.swap_coins);
+          setLinkedUpi(walletData.upi_id || "");
+          setPaymentApp(walletData.payment_app || "FamPay");
+        }
+
+        // 2. Fetch CampusLoop Treasury Wallet (SC)
+        const { data: treasuryData } = await supabaseClient
+          .from("wallets")
+          .select("swap_coins")
+          .eq("roll_no", "TREASURY")
+          .single();
+        if (treasuryData) setTreasuryCoins(treasuryData.swap_coins);
+
+        // 3. Fetch Listings for this School
+        const { data: listingsData } = await supabaseClient
+          .from("listings")
+          .select("*")
+          .eq("school_code", schoolCode)
+          .order("created_at", { ascending: false });
+        if (listingsData) setListings(listingsData);
+
+        // 4. Fetch Class Drives for this School
+        const { data: classesData } = await supabaseClient
+          .from("class_drives")
+          .select("*")
+          .eq("school_code", schoolCode);
+        if (classesData && classesData.length > 0) {
+          setClasses(classesData);
+          if (!activeClassCode) setActiveClassCode(classesData[0].code);
+          if (!listingClassCode) setListingClassCode(classesData[0].code);
+        }
+
+        // 5. Fetch Transaction Audit Logs & Calculate Total INR Treasury
+        const { data: txData } = await supabaseClient
+          .from("transactions")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (txData) {
+          setTransactions(txData);
+          const totalInr = txData.reduce((sum, row) => sum + (row.inr_fee || 0), 0);
+          setTreasuryINR(totalInr);
+        }
+      };
+
+      // Confirm 1-Tap Parent Approval on Parent's Phone
+      const handleParentApproveSubmit = async (e) => {
+        e.preventDefault();
+        setParentApprovalError("");
+        if (!parentApprovalListing) return;
+
+        const actualLast4 = parentApprovalListing.parent_phone.slice(-4);
+        if (parentPhoneLast4.trim() !== actualLast4) {
+          setParentApprovalError("The last 4 digits do not match the registered parent WhatsApp number.");
+          return;
+        }
+
+        const { error } = await supabaseClient
+          .from("listings")
+          .update({ parent_approved: true })
+          .eq("approval_token", approveTokenParam);
+
+        if (error) {
+          setParentApprovalError("Could not save approval. Please try again.");
+          return;
+        }
+
+        setParentApprovalDone(true);
+      };
+
+      // Multi-School Student Login Handler
+      const handleStudentLogin = async (e) => {
+        e.preventDefault();
+        setLoginError("");
+
+        if (!supabaseClient) {
+          setLoginError("Supabase keys are missing. Paste your SUPABASE_URL and SUPABASE_ANON_KEY at the top of index.html.");
+          return;
+        }
+
+        if (!loginName.trim() || !loginRoll.trim() || !loginClass.trim() || !loginParentPhone.trim() || !loginSchoolCode.trim()) {
+          setLoginError("Please fill in all required fields including your School Code.");
+          return;
+        }
+
+        const cleanPhone = loginParentPhone.replace(/\D/g, "");
+        if (cleanPhone.length < 10) {
+          setLoginError("Please enter a valid 10-digit or 12-digit Parent WhatsApp number.");
+          return;
+        }
+
+        setIsLoggingIn(true);
+        const formattedSchoolCode = loginSchoolCode.trim().toUpperCase();
+        const formattedRoll = `${formattedSchoolCode}-${loginRoll.trim().toUpperCase()}`;
+
+        // Verify School Code in Supabase `schools` table
+        const { data: schoolRow, error: schoolErr } = await supabaseClient
+          .from("schools")
+          .select("*")
+          .eq("school_code", formattedSchoolCode)
+          .eq("active", true)
+          .single();
+
+        if (schoolErr || !schoolRow) {
+          setLoginError("Invalid or inactive School Code. Ask your coordinator for your campus code (e.g., WELLINGTON26).");
+          setIsLoggingIn(false);
+          return;
+        }
+
+        // Check if student wallet already exists (prevents farming 100 free SwapCoins on re-login)
+        const { data: existingWallet } = await supabaseClient
+          .from("wallets")
+          .select("*")
+          .eq("roll_no", formattedRoll)
+          .single();
+
+        if (!existingWallet) {
+          await supabaseClient.from("wallets").insert([
+            {
+              roll_no: formattedRoll,
+              school_code: formattedSchoolCode,
+              student_name: loginName.trim(),
+              student_class: loginClass.trim(),
+              parent_phone: cleanPhone,
+              upi_id: loginUpiOptional.trim(),
+              payment_app: loginAppOptional,
+              swap_coins: 100
+            }
+          ]);
+        } else if (loginUpiOptional.trim()) {
+          await supabaseClient
+            .from("wallets")
+            .update({ upi_id: loginUpiOptional.trim(), payment_app: loginAppOptional })
+            .eq("roll_no", formattedRoll);
+        }
+
+        const userProfile = {
+          name: existingWallet ? existingWallet.student_name : loginName.trim(),
+          roll: formattedRoll,
+          displayRoll: loginRoll.trim().toUpperCase(),
+          studentClass: existingWallet ? existingWallet.student_class : loginClass.trim(),
+          parentPhone: cleanPhone,
+          schoolCode: formattedSchoolCode
+        };
+
+        setCurrentSchool(schoolRow);
+        setCurrentUser(userProfile);
+        await syncCampusData(formattedSchoolCode, formattedRoll);
+        setIsLoggingIn(false);
+      };
+
+      const handleLogout = () => {
+        setCurrentUser(null);
+        setCurrentSchool(null);
+        setActiveTab("browse");
+      };
+
+      const calculateTenPercent = (val) => {
+        const num = parseFloat(val);
+        if (isNaN(num) || num <= 0) return 0;
+        return Math.max(1, Math.round(num * 0.10));
+      };
+
+      const listingFeeAmount = calculateTenPercent(numericValue);
+
+      const handleImageUpload = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          setUploadedImage(reader.result);
+        };
+        reader.readAsDataURL(file);
+      };
+
+      const buildUpiLink = (amount, note) => {
+        return `upi://pay?pa=${encodeURIComponent(PLATFORM_UPI_ID)}&pn=${encodeURIComponent(PLATFORM_NAME)}&am=${amount}&cu=INR&tn=${encodeURIComponent(note)}`;
+      };
+
+      // Closed-Loop Settlement & Seller Contact Unlock
+      const confirmUnlockPayment = async () => {
+        if (!unlockModalItem) return;
+
+        // Hard self-buy guard
+        if (unlockModalItem.seller_roll === currentUser.roll) {
+          alert("You cannot purchase or unlock your own listing.");
+          return;
+        }
+
+        const totalPrice = Math.round(unlockModalItem.numeric_value);
+        const campusLoopCut = calculateTenPercent(totalPrice);
+        const sellerShare = Math.max(0, totalPrice - campusLoopCut);
+
+        setIsSubmitting(true);
+
+        if (unlockModalItem.currency === "SwapCoins") {
+          if (currentUserCoins < totalPrice) {
+            alert(`Insufficient SwapCoins. You need ${totalPrice} SC (${sellerShare} SC to seller + ${campusLoopCut} SC CampusLoop fee).`);
+            setIsSubmitting(false);
+            return;
+          }
+
+          // 1. Deduct full amount from Buyer
+          await supabaseClient
+            .from("wallets")
+            .update({ swap_coins: currentUserCoins - totalPrice })
+            .eq("roll_no", currentUser.roll);
+
+          // 2. Credit 90% directly to Seller's Supabase wallet
+          const { data: sellerWallet } = await supabaseClient
+            .from("wallets")
+            .select("swap_coins")
+            .eq("roll_no", unlockModalItem.seller_roll)
+            .single();
+          if (sellerWallet) {
+            await supabaseClient
+              .from("wallets")
+              .update({ swap_coins: sellerWallet.swap_coins + sellerShare })
+              .eq("roll_no", unlockModalItem.seller_roll);
+          }
+
+          // 3. Credit 10% to CampusLoop Treasury wallet
+          await supabaseClient
+            .from("wallets")
+            .update({ swap_coins: treasuryCoins + campusLoopCut })
+            .eq("roll_no", "TREASURY");
+
+          // 4. Record Closed-Loop Transaction
+          await supabaseClient.from("transactions").insert([
+            {
+              school_code: currentUser.schoolCode,
+              tx_type: "SwapCoins Closed-Loop Sale",
+              item_title: unlockModalItem.title,
+              buyer_info: `${currentUser.name} (${currentUser.displayRoll})`,
+              seller_info: `${unlockModalItem.seller_name} (${unlockModalItem.seller_roll})`,
+              detail: `${totalPrice} SC paid → ${sellerShare} SC to Seller + ${campusLoopCut} SC to CampusLoop`,
+              inr_fee: 0,
+              sc_fee: campusLoopCut
+            }
+          ]);
+        } else {
+          if (!upiRefInput.trim()) {
+            alert("Please enter the 12-digit UPI / FamPay Transaction ID for the 10% CampusLoop fee.");
+            setIsSubmitting(false);
+            return;
+          }
+
+          await supabaseClient.from("transactions").insert([
+            {
+              school_code: currentUser.schoolCode,
+              tx_type: "INR Unlock & Trade",
+              item_title: unlockModalItem.title,
+              buyer_info: `${currentUser.name} (${currentUser.displayRoll})`,
+              seller_info: `${unlockModalItem.seller_name} (${unlockModalItem.seller_roll})`,
+              detail: `INR ${campusLoopCut} (10% UTR: ${upiRefInput.trim()}) to CampusLoop • INR ${sellerShare} at handoff`,
+              inr_fee: campusLoopCut,
+              sc_fee: 0
+            }
+          ]);
+        }
+
+        // Mark listing unlocked for this buyer
+        await supabaseClient
+          .from("listings")
+          .update({
+            unlocked_by_roll: currentUser.roll,
+            unlocked_by_name: currentUser.name
+          })
+          .eq("id", unlockModalItem.id);
+
+        await syncCampusData(currentUser.schoolCode, currentUser.roll);
+        setUnlockModalItem(null);
+        setUpiRefInput("");
+        setIsSubmitting(false);
+      };
+
+      // Buy Extra SwapCoins via UPI / FamPay
+      const handleBuySwapCoins = async (e) => {
+        e.preventDefault();
+        if (!topupTxRef.trim()) {
+          alert("Enter the 12-digit UPI / FamPay Transaction ID to credit your SwapCoins.");
+          return;
+        }
+        setIsSubmitting(true);
+
+        await supabaseClient
+          .from("wallets")
+          .update({ swap_coins: currentUserCoins + selectedPack.coins })
+          .eq("roll_no", currentUser.roll);
+
+        await supabaseClient.from("transactions").insert([
+          {
+            school_code: currentUser.schoolCode,
+            tx_type: "SwapCoins Top-Up",
+            item_title: `${selectedPack.coins} SC Pack`,
+            buyer_info: `${currentUser.name} (${currentUser.displayRoll})`,
+            seller_info: "CampusLoop Treasury",
+            detail: `INR ${selectedPack.priceINR} (UTR: ${topupTxRef.trim()}) → ${selectedPack.coins} SC credited`,
+            inr_fee: selectedPack.priceINR,
+            sc_fee: 0
+          }
+        ]);
+
+        await syncCampusData(currentUser.schoolCode, currentUser.roll);
+        setTopupTxRef("");
+        setIsSubmitting(false);
+        alert(`${selectedPack.coins} SwapCoins credited to your wallet!`);
+      };
+
+      // Publish New Listing to Supabase
+      const handlePublishListing = async (e) => {
+        e.preventDefault();
+        setFormMessage(null);
+
+        if (!title || !numericValue || !locality) {
+          setFormMessage({ type: "error", text: "Please complete the item title, value, and locality." });
+          return;
+        }
+
+        if (mode === "Swap" && !swapTarget) {
+          setFormMessage({ type: "error", text: "Please specify what item you want in return for the swap." });
+          return;
+        }
+
+        setIsSubmitting(true);
+
+        if (currency === "SwapCoins") {
+          if (currentUserCoins < listingFeeAmount) {
+            setFormMessage({ type: "error", text: `Insufficient SwapCoins (${listingFeeAmount} SC needed). Top up your SwapCoins first.` });
+            setIsSubmitting(false);
+            return;
+          }
+
+          await supabaseClient
+            .from("wallets")
+            .update({ swap_coins: currentUserCoins - listingFeeAmount })
+            .eq("roll_no", currentUser.roll);
+
+          await supabaseClient
+            .from("wallets")
+            .update({ swap_coins: treasuryCoins + listingFeeAmount })
+            .eq("roll_no", "TREASURY");
+        } else {
+          if (!listingTxRef.trim()) {
+            setFormMessage({ type: "error", text: "Please pay the 10% UPI / FamPay listing fee and enter the Transaction ID." });
+            setIsSubmitting(false);
+            return;
+          }
+        }
+
+        await supabaseClient.from("transactions").insert([
+          {
+            school_code: currentUser.schoolCode,
+            tx_type: "10% Listing Fee",
+            item_title: title,
+            buyer_info: `${currentUser.name} (${currentUser.displayRoll})`,
+            seller_info: "CampusLoop Treasury",
+            detail: currency === "INR"
+              ? `INR ${listingFeeAmount} (UTR: ${listingTxRef.trim()}) credited to CampusLoop`
+              : `${listingFeeAmount} SC listing fee credited to CampusLoop`,
+            inr_fee: currency === "INR" ? listingFeeAmount : 0,
+            sc_fee: currency === "SwapCoins" ? listingFeeAmount : 0
+          }
+        ]);
+
+        await supabaseClient.from("listings").insert([
+          {
+            school_code: currentUser.schoolCode,
+            class_code: listingClassCode || "GENERAL",
+            title,
+            category,
+            mode,
+            currency,
+            numeric_value: parseFloat(numericValue),
+            swap_target: swapTarget,
+            locality,
+            seller_name: currentUser.name,
+            seller_roll: currentUser.roll,
+            seller_class: currentUser.studentClass,
+            parent_phone: currentUser.parentPhone,
+            image: uploadedImage || CATEGORY_IMAGES[category]
+          }
+        ]);
+
+        // Update student completion status in matching Class Drive
+        const targetClass = classes.find(c => c.code === listingClassCode);
+        if (targetClass) {
+          const roster = Array.isArray(targetClass.roster) ? targetClass.roster : [];
+          const exists = roster.some(s => s.roll === currentUser.displayRoll);
+          const updatedRoster = exists
+            ? roster.map(s => (s.roll === currentUser.displayRoll ? { ...s, status: "Completed", item: title } : s))
+            : [...roster, { roll: currentUser.displayRoll, name: currentUser.name, status: "Completed", item: title }];
+
+          await supabaseClient
+            .from("class_drives")
+            .update({ roster: updatedRoster })
+            .eq("code", listingClassCode);
+        }
+
+        await syncCampusData(currentUser.schoolCode, currentUser.roll);
+
+        setTitle("");
+        setNumericValue("");
+        setSwapTarget("");
+        setLocality("");
+        setUploadedImage("");
+        setListingTxRef("");
+        setIsSubmitting(false);
+        setFormMessage({ type: "success", text: "10% listing fee verified. Your item is now live across all student devices." });
+      };
+
+      // Delete own listing
+      const handleDeleteOwnListing = async (listingId) => {
+        if (!window.confirm("Remove your listing from the marketplace?")) return;
+        await supabaseClient.from("listings").delete().eq("id", listingId);
+        await syncCampusData(currentUser.schoolCode, currentUser.roll);
+      };
+
+      // Join Class Drive
+      const handleJoinClass = async (e) => {
+        e.preventDefault();
+        const code = joinCodeInput.trim().toUpperCase();
+        const targetClass = classes.find(c => c.code === code);
+        if (!targetClass) {
+          alert("Class Code not found for your school. Check the code or create a new class drive.");
+          return;
+        }
+        const roster = Array.isArray(targetClass.roster) ? targetClass.roster : [];
+        if (!roster.some(r => r.roll === currentUser.displayRoll)) {
+          const updatedRoster = [
+            ...roster,
+            { roll: currentUser.displayRoll, name: currentUser.name, status: "Pending", item: "Joined Drive" }
+          ];
+          await supabaseClient.from("class_drives").update({ roster: updatedRoster }).eq("code", code);
+          await syncCampusData(currentUser.schoolCode, currentUser.roll);
+        }
+        setActiveClassCode(code);
+        setJoinCodeInput("");
+      };
+
+      // Create New Class Drive
+      const handleCreateClass = async (e) => {
+        e.preventDefault();
+        if (!newClassCode || !newClassName || !newDriveTitle) {
+          alert("Please enter Class Code, Class Name, and Drive Title.");
+          return;
+        }
+        const formattedCode = newClassCode.trim().toUpperCase();
+        await supabaseClient.from("class_drives").insert([
+          {
+            code: formattedCode,
+            school_code: currentUser.schoolCode,
+            name: newClassName,
+            coordinator: newCoordinator || currentUser.name,
+            drive_title: newDriveTitle,
+            drive_instruction: newDriveInstruction || "Every student in this batch is required to list or swap at least 1 academic item.",
+            deadline: "30 Dec 2026",
+            roster: []
+          }
+        ]);
+        await syncCampusData(currentUser.schoolCode, currentUser.roll);
+        setActiveClassCode(formattedCode);
+        setNewClassCode("");
+        setNewClassName("");
+        setNewCoordinator("");
+        setNewDriveTitle("");
+        setNewDriveInstruction("");
+      };
+
+      const saveWalletSettings = async (e) => {
+        e.preventDefault();
+        await supabaseClient
+          .from("wallets")
+          .update({ upi_id: tempUpi.trim(), payment_app: tempApp })
+          .eq("roll_no", currentUser.roll);
+        setLinkedUpi(tempUpi.trim());
+        setPaymentApp(tempApp);
+        setShowWalletModal(false);
+      };
+
+      // ========================================================
+      // VIEW 0: 1-TAP PARENT APPROVAL LANDING SCREEN
+      // ========================================================
+      if (approveTokenParam) {
+        return (
+          <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+            <div className="max-w-md w-full bg-white rounded-2xl shadow-2xl overflow-hidden">
+              <div className="bg-slate-950 px-6 py-5 text-white border-b border-slate-800">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                  CampusLoop Parent Safety Verification
+                </span>
+                <h1 className="text-xl font-extrabold mt-1">Student Trade Approval</h1>
+              </div>
+
+              <div className="p-6">
+                {loadingParentCard ? (
+                  <p className="text-sm text-slate-600">Loading trade details...</p>
+                ) : parentApprovalError && !parentApprovalListing ? (
+                  <div className="p-4 rounded-lg bg-red-50 text-red-700 text-xs font-semibold">
+                    {parentApprovalError}
+                  </div>
+                ) : parentApprovalDone ? (
+                  <div className="text-center py-4 space-y-3">
+                    <div className="inline-block bg-emerald-100 text-emerald-800 text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full">
+                      Verified & Approved
+                    </div>
+                    <h2 className="text-lg font-bold text-slate-900">Trade Approved by Parent</h2>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      You have approved your ward <strong>{parentApprovalListing.seller_name}</strong> ({parentApprovalListing.seller_class}) to exchange{" "}
+                      <strong>"{parentApprovalListing.title}"</strong> with <strong>{parentApprovalListing.unlocked_by_name || "the buyer"}</strong>. The live status on CampusLoop has been updated.
+                    </p>
+                  </div>
+                ) : (
+                  <form onSubmit={handleParentApproveSubmit} className="space-y-4">
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Your ward <strong>{parentApprovalListing.seller_name}</strong> ({parentApprovalListing.seller_class}) listed an item on CampusLoop. Please review and confirm below:
+                    </p>
+
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Item</span>
+                        <span className="font-bold text-slate-900">{parentApprovalListing.title}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Listed Value</span>
+                        <span className="font-bold text-slate-900">
+                          {parentApprovalListing.currency === "INR"
+                            ? `INR ${parentApprovalListing.numeric_value}`
+                            : `${parentApprovalListing.numeric_value} SwapCoins`}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Buyer</span>
+                        <span className="font-bold text-indigo-700">{parentApprovalListing.unlocked_by_name || "Verified School Student"}</span>
+                      </div>
+                    </div>
+
+                    {parentApprovalError && (
+                      <div className="p-2.5 rounded-lg bg-red-50 text-red-700 text-xs font-semibold">
+                        {parentApprovalError}
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                        Confirm Last 4 Digits of Your Phone Number *
+                      </label>
+                      <input
+                        type="text"
+                        maxLength="4"
+                        placeholder="e.g., 3210"
+                        value={parentPhoneLast4}
+                        onChange={(e) => setParentPhoneLast4(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm font-bold tracking-widest"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-3 rounded-xl transition"
+                    >
+                      Approve This Trade
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // ========================================================
+      // VIEW 1: MULTI-SCHOOL STUDENT LOGIN GATE
+      // ========================================================
+      if (!currentUser) {
+        return (
+          <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+            <div className="max-w-md w-full bg-white rounded-2xl shadow-2xl overflow-hidden">
+              <div className="bg-slate-950 px-6 py-6 text-white border-b border-slate-800">
+                <div className="flex items-center justify-between">
+                  <h1 className="text-2xl font-extrabold tracking-tight">CampusLoop</h1>
+                  <span className="text-[11px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2.5 py-1 rounded">
+                    Multi-School Network
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 mt-1.5">
+                  Sign in with your School Code and Roll Number to enter your campus circular exchange.
+                </p>
+              </div>
+
+              <form onSubmit={handleStudentLogin} className="p-6 space-y-4">
+                {loginError && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+                    {loginError}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    School Access Code *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g., WELLINGTON26 or COONOOR26"
+                    value={loginSchoolCode}
+                    onChange={(e) => setLoginSchoolCode(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm uppercase font-bold focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Student Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g., Kabir Verma"
+                    value={loginName}
+                    onChange={(e) => setLoginName(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                      School Roll No *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g., 11B-01"
+                      value={loginRoll}
+                      onChange={(e) => setLoginRoll(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm uppercase focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                      Class & Section *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g., Class 11 - Sec B"
+                      value={loginClass}
+                      onChange={(e) => setLoginClass(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Parent WhatsApp Number *
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="e.g., 919876543210"
+                    value={loginParentPhone}
+                    onChange={(e) => setLoginParentPhone(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+
+                <div className="pt-3 border-t border-slate-100">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Link FamPay / UPI Handle
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded">
+                      Optional
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={loginAppOptional}
+                      onChange={(e) => setLoginAppOptional(e.target.value)}
+                      className="border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-medium bg-white"
+                    >
+                      <option value="FamPay">FamPay</option>
+                      <option value="GPay">GPay</option>
+                      <option value="PhonePe">PhonePe</option>
+                      <option value="Paytm">Paytm</option>
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="username@fam (or leave blank)"
+                      value={loginUpiOptional}
+                      onChange={(e) => setLoginUpiOptional(e.target.value)}
+                      className="col-span-2 border border-slate-300 rounded-lg px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoggingIn}
+                  className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm py-3 rounded-xl transition mt-2"
+                >
+                  {isLoggingIn ? "Verifying School Access..." : "Enter CampusLoop"}
+                </button>
+              </form>
+            </div>
+          </div>
+        );
+      }
+
+      // ========================================================
+      // VIEW 2: AUTHENTICATED MARKETPLACE & HUB
+      // ========================================================
+      const filteredListings = listings.filter(item => {
+        const matchesCurrency = filterCurrency === "All" || item.currency === filterCurrency;
+        const matchesClass = selectedClassFilter === "ALL" || item.class_code === selectedClassFilter;
+        const matchesSearch =
+          item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          item.locality.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          item.category.toLowerCase().includes(searchQuery.toLowerCase());
+        return matchesCurrency && matchesClass && matchesSearch;
+      });
+
+      const currentClassObj = classes.find(c => c.code === activeClassCode) || classes[0];
+      const currentRoster = currentClassObj && Array.isArray(currentClassObj.roster) ? currentClassObj.roster : [];
+      const completedCount = currentRoster.filter(r => r.status === "Completed").length;
+      const totalRosterCount = currentRoster.length;
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* Top Navigation Bar */}
+          <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30">
+            <div className="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <h1 className="text-xl font-extrabold tracking-tight">CampusLoop</h1>
+                  <span className="text-xs font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded">
+                    {currentSchool?.school_name}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {currentUser.name} ({currentUser.displayRoll}) • {currentUser.studentClass}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-right">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Your SwapCoins</div>
+                  <div className="text-sm font-bold text-amber-400">{currentUserCoins} SC</div>
+                </div>
+                <button
+                  onClick={() => {
+                    setWalletTab("topup");
+                    setShowWalletModal(true);
+                  }}
+                  className="bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold px-3.5 py-2.5 rounded-lg transition"
+                >
+                  + Buy SwapCoins
+                </button>
+                <button
+                  onClick={() => {
+                    setTempUpi(linkedUpi);
+                    setTempApp(paymentApp);
+                    setWalletTab("upi");
+                    setShowWalletModal(true);
+                  }}
+                  className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold px-3.5 py-2.5 rounded-lg transition"
+                >
+                  {linkedUpi ? `${paymentApp}: ${linkedUpi}` : "Link UPI / FamPay (Optional)"}
+                </button>
+                <button
+                  onClick={handleLogout}
+                  className="text-xs font-semibold text-slate-400 hover:text-white px-2.5 py-2"
+                >
+                  Logout
+                </button>
+              </div>
+            </div>
+
+            <div className="max-w-6xl mx-auto px-4 flex gap-6 border-t border-slate-800/80 text-sm font-semibold overflow-x-auto">
+              <button
+                onClick={() => setActiveTab("browse")}
+                className={`py-3 border-b-2 whitespace-nowrap transition ${activeTab === "browse" ? "border-white text-white" : "border-transparent text-slate-400 hover:text-slate-200"}`}
+              >
+                Browse Marketplace ({listings.length})
+              </button>
+              <button
+                onClick={() => setActiveTab("classhub")}
+                className={`py-3 border-b-2 whitespace-nowrap transition ${activeTab === "classhub" ? "border-white text-white" : "border-transparent text-slate-400 hover:text-slate-200"}`}
+              >
+                School & Class Drives
+              </button>
+              <button
+                onClick={() => setActiveTab("list")}
+                className={`py-3 border-b-2 whitespace-nowrap transition ${activeTab === "list" ? "border-white text-white" : "border-transparent text-slate-400 hover:text-slate-200"}`}
+              >
+                List an Item (10% Fee)
+              </button>
+              <button
+                onClick={() => setActiveTab("impact")}
+                className={`py-3 border-b-2 whitespace-nowrap transition ${activeTab === "impact" ? "border-white text-white" : "border-transparent text-slate-400 hover:text-slate-200"}`}
+              >
+                Loop Ledger & Treasury
+              </button>
+            </div>
+          </header>
+
+          {/* Main Content Area */}
+          <main className="max-w-6xl w-full mx-auto px-4 py-8 flex-1">
+            {/* TAB 1: MARKETPLACE */}
+            {activeTab === "browse" && (
+              <div>
+                <div className="flex flex-col md:flex-row gap-3 mb-6">
+                  <input
+                    type="text"
+                    placeholder="Search books, calculators, locality..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="flex-1 bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-slate-900"
+                  />
+                  <select
+                    value={selectedClassFilter}
+                    onChange={(e) => setSelectedClassFilter(e.target.value)}
+                    className="bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-medium focus:outline-none focus:border-slate-900"
+                  >
+                    <option value="ALL">All Campus Classes</option>
+                    {classes.map(c => (
+                      <option key={c.code} value={c.code}>{c.code} — {c.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={filterCurrency}
+                    onChange={(e) => setFilterCurrency(e.target.value)}
+                    className="bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-medium focus:outline-none focus:border-slate-900"
+                  >
+                    <option value="All">All Payment Modes</option>
+                    <option value="INR">Real Money (UPI / FamPay)</option>
+                    <option value="SwapCoins">SwapCoins Only</option>
+                  </select>
+                </div>
+
+                {filteredListings.length === 0 ? (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center max-w-lg mx-auto mt-8 shadow-sm">
+                    <h3 className="text-lg font-bold text-slate-900">No items listed yet at {currentSchool?.school_name}</h3>
+                    <p className="text-sm text-slate-500 mt-1.5">
+                      Be the first student in your school to post an unused textbook, calculator, or sports item.
+                    </p>
+                    <button
+                      onClick={() => setActiveTab("list")}
+                      className="mt-5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold px-5 py-2.5 rounded-xl transition"
+                    >
+                      Post the First Listing
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {filteredListings.map((item) => {
+                      const totalPrice = Math.round(item.numeric_value);
+                      const campusLoopCut = calculateTenPercent(totalPrice);
+                      const sellerShare = Math.max(0, totalPrice - campusLoopCut);
+
+                      // Self-buy guard & unlock check
+                      const isOwnListing = item.seller_roll === currentUser.roll;
+                      const isUnlockedByMe = item.unlocked_by_roll === currentUser.roll;
+                      const isClaimedByOther = Boolean(item.unlocked_by_roll) && !isUnlockedByMe;
+
+                      const baseUrl = window.location.origin + window.location.pathname;
+                      const magicApprovalLink = `${baseUrl}?approve_token=${item.approval_token}`;
+                      const whatsappMsg = encodeURIComponent(
+                        `Hi, your ward ${item.seller_name} (${item.seller_class}) listed "${item.title}" on CampusLoop. Student ${currentUser.name} (${currentUser.studentClass}) initiated the exchange. Tap this 1-tap verification link to approve: ${magicApprovalLink}`
+                      );
+
+                      return (
+                        <div key={item.id} className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm flex flex-col justify-between">
+                          <div>
+                            <img src={item.image} alt={item.title} className="w-full h-48 object-cover border-b border-slate-100" />
+                            <div className="p-5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                                <span className="text-[11px] font-bold uppercase tracking-wider bg-slate-100 text-slate-800 px-2.5 py-1 rounded">
+                                  {item.locality}
+                                </span>
+                                <span className="text-[11px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded">
+                                  Batch: {item.class_code}
+                                </span>
+                              </div>
+
+                              <h2 className="text-lg font-bold text-slate-900 leading-snug">{item.title}</h2>
+                              <p className="text-xs font-medium text-slate-500 mt-1">{item.category} • Mode: {item.mode}</p>
+
+                              {item.mode === "Swap" && item.swap_target && (
+                                <p className="text-xs text-indigo-700 bg-indigo-50 px-2.5 py-1.5 rounded mt-2.5 font-medium">
+                                  Wants in return: {item.swap_target}
+                                </p>
+                              )}
+
+                              <div className="mt-4 pt-3 border-t border-slate-100 flex items-baseline justify-between">
+                                <div>
+                                  <span className="text-xs text-slate-400 block">Total Value</span>
+                                  <span className="text-xl font-extrabold text-slate-900">
+                                    {item.currency === "INR" ? `INR ${totalPrice}` : `${totalPrice} SwapCoins`}
+                                  </span>
+                                </div>
+                                <div className="text-right">
+                                  <span className="text-[11px] font-semibold text-slate-500 block">90% Seller / 10% Loop</span>
+                                  <span className="text-xs font-bold text-indigo-600">
+                                    {item.currency === "INR"
+                                      ? `INR ${sellerShare} / INR ${campusLoopCut}`
+                                      : `${sellerShare} SC / ${campusLoopCut} SC`}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Seller Identity & Parent Approval Status Box */}
+                              <div className="mt-4 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                                {isOwnListing || isUnlockedByMe ? (
+                                  <div>
+                                    <div className="flex items-center justify-between mb-1">
+                                      <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                                        {isOwnListing ? "Your Active Listing" : "Seller Identity Unlocked"}
+                                      </span>
+                                      {item.parent_approved && (
+                                        <span className="text-[10px] font-extrabold uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">
+                                          Parent Approved
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-sm font-bold text-slate-900">{item.seller_name}</div>
+                                    <div className="text-xs font-medium text-slate-600">{item.seller_class}</div>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center justify-between">
+                                    <div>
+                                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                        Seller Details Hidden
+                                      </div>
+                                      <div className="text-xs font-semibold text-slate-600 mt-0.5">
+                                        Name: •••••••• | Class: •••
+                                      </div>
+                                    </div>
+                                    <span className="text-xs font-bold text-slate-500 bg-slate-200 px-2 py-1 rounded">
+                                      Locked
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Card Action Button (Self-Buy Protected + 1-Tap Parent Approval Link) */}
+                          <div className="px-5 pb-5">
+                            {isOwnListing ? (
+                              <div className="flex items-center justify-between gap-2 bg-slate-100 border border-slate-200 rounded-lg px-3 py-2">
+                                <span className="text-xs font-bold text-slate-600">
+                                  {item.unlocked_by_name
+                                    ? `Claimed by ${item.unlocked_by_name}`
+                                    : "Listed by You"}
+                                </span>
+                                <button
+                                  onClick={() => handleDeleteOwnListing(item.id)}
+                                  className="text-xs font-bold text-red-600 hover:text-red-700"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            ) : isClaimedByOther ? (
+                              <div className="w-full text-center bg-slate-100 text-slate-500 font-bold text-xs py-2.5 rounded-lg">
+                                Claimed by Another Student
+                              </div>
+                            ) : isUnlockedByMe ? (
+                              item.parent_approved ? (
+                                <div className="w-full text-center bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs py-2.5 rounded-lg">
+                                  Parent Approved — Ready for Campus Handoff
+                                </div>
+                              ) : (
+                                <a
+                                  href={`https://wa.me/${item.parent_phone}?text=${whatsappMsg}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="block w-full text-center bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs py-2.5 rounded-lg transition"
+                                >
+                                  Send 1-Tap Parent Approval Link via WhatsApp
+                                </a>
+                              )
+                            ) : (
+                              <button
+                                onClick={() => setUnlockModalItem(item)}
+                                className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm py-2.5 rounded-lg transition"
+                              >
+                                {item.currency === "INR"
+                                  ? `Pay 10% (INR ${campusLoopCut}) to Reveal Seller`
+                                  : `Pay ${totalPrice} SC (${sellerShare} Seller + ${campusLoopCut} Loop)`}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: SCHOOL & CLASS DRIVES */}
+            {activeTab === "classhub" && (
+              <div className="space-y-8">
+                <div className="bg-slate-900 text-white rounded-xl p-6 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                      {currentSchool?.school_name} • Batch Rollout
+                    </span>
+                    <h2 className="text-2xl font-extrabold mt-1">Class Circular Drives & Student Roster</h2>
+                    <p className="text-sm text-slate-300 mt-1 max-w-2xl">
+                      Teachers and Interact Coordinators issue a Class Code so every student in a section participates in book and gear rotation.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {classes.map(c => (
+                      <button
+                        key={c.code}
+                        onClick={() => setActiveClassCode(c.code)}
+                        className={`px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+                          activeClassCode === c.code
+                            ? "bg-white text-slate-900"
+                            : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                        }`}
+                      >
+                        {c.code}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {currentClassObj && (
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+                        <div>
+                          <span className="text-xs font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded">
+                            Class Code: {currentClassObj.code}
+                          </span>
+                          <h3 className="text-xl font-bold text-slate-900 mt-2">{currentClassObj.name}</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">Coordinator: {currentClassObj.coordinator}</p>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-xs text-slate-500">Batch Completion</div>
+                          <div className="text-2xl font-extrabold text-emerald-600">
+                            {completedCount} / {totalRosterCount} Students
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 p-4 rounded-lg bg-amber-50 border border-amber-200">
+                        <div className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                          School Circular Assignment • Due {currentClassObj.deadline}
+                        </div>
+                        <div className="text-base font-bold text-slate-900 mt-1">{currentClassObj.drive_title}</div>
+                        <p className="text-xs text-slate-700 mt-1 leading-relaxed">{currentClassObj.drive_instruction}</p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            onClick={() => {
+                              setListingClassCode(currentClassObj.code);
+                              setActiveTab("list");
+                            }}
+                            className="bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg"
+                          >
+                            Complete My Assignment (List Item)
+                          </button>
+                          <a
+                            href={`https://wa.me/?text=${encodeURIComponent(
+                              `Attention ${currentClassObj.name}: Join our CampusLoop Circular Drive (${currentClassObj.drive_title}) using School Code ${currentUser.schoolCode} and Class Code ${currentClassObj.code} at ${window.location.origin}`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg"
+                          >
+                            Share Class Code on Batch WhatsApp
+                          </a>
+                        </div>
+                      </div>
+
+                      <div className="mt-6">
+                        <h4 className="text-sm font-bold text-slate-900 mb-3">Student Participation Roster</h4>
+                        {currentRoster.length === 0 ? (
+                          <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-4">
+                            No students have joined {currentClassObj.code} yet. Join using the Class Code box on the right or post an item under this batch.
+                          </p>
+                        ) : (
+                          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                            <table className="w-full text-left text-xs">
+                              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
+                                <tr>
+                                  <th className="py-2.5 px-3">Roll No</th>
+                                  <th className="py-2.5 px-3">Student Name</th>
+                                  <th className="py-2.5 px-3">Contributed Item</th>
+                                  <th className="py-2.5 px-3">Drive Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {currentRoster.map((student, i) => (
+                                  <tr key={i}>
+                                    <td className="py-2.5 px-3 font-semibold text-slate-700">{student.roll}</td>
+                                    <td className="py-2.5 px-3 font-bold text-slate-900">{student.name}</td>
+                                    <td className="py-2.5 px-3 text-slate-600">{student.item}</td>
+                                    <td className="py-2.5 px-3">
+                                      <span
+                                        className={`px-2 py-0.5 rounded font-bold text-[11px] ${
+                                          student.status === "Completed"
+                                            ? "bg-emerald-50 text-emerald-700"
+                                            : "bg-amber-100 text-amber-800"
+                                        }`}
+                                      >
+                                        {student.status}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-6">
+                      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+                        <h4 className="text-base font-bold text-slate-900">Join Class with Code</h4>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Logged in as <strong>{currentUser.name}</strong> ({currentUser.displayRoll}). Enter your section's Class Code:
+                        </p>
+                        <form onSubmit={handleJoinClass} className="mt-4 space-y-3">
+                          <input
+                            type="text"
+                            placeholder="Class Code (e.g., CLS-11B)"
+                            value={joinCodeInput}
+                            onChange={(e) => setJoinCodeInput(e.target.value)}
+                            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs uppercase font-bold"
+                          />
+                          <button
+                            type="submit"
+                            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 rounded-lg"
+                          >
+                            Join Class Drive
+                          </button>
+                        </form>
+                      </div>
+
+                      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+                        <h4 className="text-base font-bold text-slate-900">Create New Class Hub (Faculty)</h4>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Set up a mandatory swap drive for a school section or batch.
+                        </p>
+                        <form onSubmit={handleCreateClass} className="mt-4 space-y-3">
+                          <input
+                            type="text"
+                            placeholder="New Class Code (e.g., CLS-12A)"
+                            value={newClassCode}
+                            onChange={(e) => setNewClassCode(e.target.value)}
+                            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs uppercase font-bold"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Section Name (e.g., Class 12 - Sec A)"
+                            value={newClassName}
+                            onChange={(e) => setNewClassName(e.target.value)}
+                            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Teacher / Coordinator Name"
+                            value={newCoordinator}
+                            onChange={(e) => setNewCoordinator(e.target.value)}
+                            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Drive Title (e.g., JEE Module Handover)"
+                            value={newDriveTitle}
+                            onChange={(e) => setNewDriveTitle(e.target.value)}
+                            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
+                          />
+                          <textarea
+                            rows="2"
+                            placeholder="Participation Rule for Students..."
+                            value={newDriveInstruction}
+                            onChange={(e) => setNewDriveInstruction(e.target.value)}
+                            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
+                          />
+                          <button
+                            type="submit"
+                            className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-2.5 rounded-lg"
+                          >
+                            Launch Class Drive
+                          </button>
+                        </form>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: LIST AN ITEM (10% FEE) */}
+            {activeTab === "list" && (
+              <div className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+                <h2 className="text-xl font-bold text-slate-900">List an Item on CampusLoop</h2>
+                <p className="text-sm text-slate-500 mt-1">
+                  Posting as <strong>{currentUser.name}</strong> ({currentUser.displayRoll}). When sold for SwapCoins, <strong>90% goes straight to your SwapCoins wallet</strong> and <strong>10% goes to CampusLoop</strong>.
+                </p>
+
+                {formMessage && (
+                  <div className={`mt-4 p-3.5 rounded-lg text-sm font-medium ${formMessage.type === "error" ? "bg-red-50 text-red-700 border border-red-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200"}`}>
+                    {formMessage.text}
+                  </div>
+                )}
+
+                <form onSubmit={handlePublishListing} className="mt-6 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Item Title</label>
+                      <input
+                        type="text"
+                        placeholder="e.g., HC Verma Concepts of Physics Vol 1"
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">School Class Code</label>
+                      <select
+                        value={listingClassCode}
+                        onChange={(e) => setListingClassCode(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3.5 py-2 text-sm"
+                      >
+                        <option value="GENERAL">General Campus Pool</option>
+                        {classes.map(c => (
+                          <option key={c.code} value={c.code}>{c.code} ({c.name})</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Category</label>
+                      <select
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3.5 py-2 text-sm"
+                      >
+                        <option value="Books & Notes">Books & Notes</option>
+                        <option value="Gadgets & Calculators">Gadgets & Calculators</option>
+                        <option value="Sports Gear">Sports Gear</option>
+                        <option value="Uniforms & Merch">Uniforms & Merch</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Listing Mode</label>
+                      <select
+                        value={mode}
+                        onChange={(e) => setMode(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3.5 py-2 text-sm"
+                      >
+                        <option value="Sell">Sell</option>
+                        <option value="Swap">Item Swap</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Pricing Currency</label>
+                      <select
+                        value={currency}
+                        onChange={(e) => setCurrency(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3.5 py-2 text-sm"
+                      >
+                        <option value="SwapCoins">SwapCoins (SC) — Closed-Loop Wallet</option>
+                        <option value="INR">Real Money (INR via UPI / FamPay)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                        {currency === "INR" ? "Listed Price / Item Value (INR)" : "Listed Value (SwapCoins)"}
+                      </label>
+                      <input
+                        type="number"
+                        min="10"
+                        placeholder={currency === "INR" ? "e.g., 500" : "e.g., 300"}
+                        value={numericValue}
+                        onChange={(e) => setNumericValue(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  {mode === "Swap" && (
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Desired Item in Return</label>
+                      <input
+                        type="text"
+                        placeholder="e.g., Class 11 Organic Chemistry Guide"
+                        value={swapTarget}
+                        onChange={(e) => setSwapTarget(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Locality / Pickup Area</label>
+                      <input
+                        type="text"
+                        placeholder="e.g., Sim's Park, Coonoor"
+                        value={locality}
+                        onChange={(e) => setLocality(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Upload Real Photo (Optional)</label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageUpload}
+                        className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-800 hover:file:bg-slate-200"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 mt-4">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Mandatory 10% Listing Fee (To CampusLoop)</span>
+                      <span className="text-base font-extrabold text-indigo-600">
+                        {currency === "INR" ? `INR ${listingFeeAmount}` : `${listingFeeAmount} SwapCoins`}
+                      </span>
+                    </div>
+
+                    {currency === "INR" ? (
+                      <div className="mt-3 space-y-2.5">
+                        <p className="text-xs text-slate-600">
+                          Pay <strong>INR {listingFeeAmount}</strong> via FamPay or any UPI app to <strong>{PLATFORM_UPI_ID}</strong>:
+                        </p>
+                        <a
+                          href={buildUpiLink(listingFeeAmount || 10, "CampusLoop 10% Listing Fee")}
+                          className="inline-block bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg"
+                        >
+                          Pay INR {listingFeeAmount} via FamPay / UPI App
+                        </a>
+                        <input
+                          type="text"
+                          placeholder="Enter 12-digit UPI / FamPay Transaction ID"
+                          value={listingTxRef}
+                          onChange={(e) => setListingTxRef(e.target.value)}
+                          className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white mt-2"
+                        />
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-600 mt-2">
+                        <strong>{listingFeeAmount} SwapCoins</strong> will be transferred to CampusLoop Treasury ({currentUserCoins} SC available).
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm py-3 rounded-lg transition"
+                  >
+                    {isSubmitting ? "Publishing to Database..." : "Pay 10% Listing Fee & Publish Item"}
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* TAB 4: CLOSED-LOOP LEDGER & CAMPUSLOOP TREASURY */}
+            {activeTab === "impact" && (
+              <div className="space-y-6">
+                <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+                  <h2 className="text-xl font-bold text-slate-900">CampusLoop Closed-Loop Treasury & Ledger</h2>
+                  <p className="text-sm text-slate-500 mt-1">
+                    Live database audit across all schools and batches.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
+                    <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
+                      <div className="text-xs font-semibold text-slate-500 uppercase">CampusLoop Treasury (INR)</div>
+                      <div className="text-2xl font-extrabold text-emerald-600 mt-1">INR {treasuryINR}</div>
+                    </div>
+                    <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
+                      <div className="text-xs font-semibold text-slate-500 uppercase">CampusLoop Treasury (SC)</div>
+                      <div className="text-2xl font-extrabold text-amber-600 mt-1">{treasuryCoins} SC</div>
+                    </div>
+                    <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
+                      <div className="text-xs font-semibold text-slate-500 uppercase">Live Listings ({currentSchool?.school_code})</div>
+                      <div className="text-2xl font-extrabold text-slate-900 mt-1">{listings.length}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+                  <h3 className="text-base font-bold text-slate-900 mb-3">Closed-Loop Settlement Audit Log</h3>
+                  {transactions.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      No transactions recorded yet.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
+                          <tr>
+                            <th className="py-2.5 px-3">Event</th>
+                            <th className="py-2.5 px-3">Item</th>
+                            <th className="py-2.5 px-3">From (Buyer)</th>
+                            <th className="py-2.5 px-3">To (Seller / Treasury)</th>
+                            <th className="py-2.5 px-3">Closed-Loop Breakdown</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {transactions.map((log) => (
+                            <tr key={log.id}>
+                              <td className="py-2.5 px-3 font-bold text-indigo-700">{log.tx_type}</td>
+                              <td className="py-2.5 px-3 font-semibold text-slate-900">{log.item_title}</td>
+                              <td className="py-2.5 px-3 text-slate-700">{log.buyer_info}</td>
+                              <td className="py-2.5 px-3 text-slate-700">{log.seller_info}</td>
+                              <td className="py-2.5 px-3 font-medium text-emerald-700">{log.detail}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* Closed-Loop Settlement & Seller Contact Unlock Modal */}
+          {unlockModalItem && (
+            <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-4 z-50">
+              <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+                <h3 className="text-lg font-bold text-slate-900">
+                  {unlockModalItem.currency === "SwapCoins"
+                    ? "Complete Closed-Loop SwapCoins Purchase"
+                    : "Unlock Seller Name & Class (10% Fee)"}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  {unlockModalItem.currency === "SwapCoins"
+                    ? "90% of the SwapCoins go straight to the seller's wallet, and 10% goes to CampusLoop Treasury."
+                    : "Pay 10% to CampusLoop to reveal the seller's identity and send the 1-Tap Parent Approval link."}
+                </p>
+
+                <div className="mt-4 p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-500">Item</span>
+                    <span className="font-bold text-slate-900">{unlockModalItem.title}</span>
+                  </div>
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-500">Seller Payout (90%)</span>
+                    <span className="font-bold text-emerald-700">
+                      {unlockModalItem.currency === "INR"
+                        ? `INR ${Math.round(unlockModalItem.numeric_value) - calculateTenPercent(unlockModalItem.numeric_value)} (at handoff)`
+                        : `${Math.round(unlockModalItem.numeric_value) - calculateTenPercent(unlockModalItem.numeric_value)} SwapCoins (Instant)`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-500">CampusLoop Fee (10%)</span>
+                    <span className="font-bold text-indigo-600">
+                      {unlockModalItem.currency === "INR"
+                        ? `INR ${calculateTenPercent(unlockModalItem.numeric_value)} (Now)`
+                        : `${calculateTenPercent(unlockModalItem.numeric_value)} SwapCoins (Now)`}
+                    </span>
+                  </div>
+                </div>
+
+                {unlockModalItem.currency === "INR" ? (
+                  <div className="mt-4 space-y-3">
+                    <div className="text-xs text-slate-600">
+                      Pay <strong>INR {calculateTenPercent(unlockModalItem.numeric_value)}</strong> via <strong>{paymentApp}</strong> or any UPI app to <strong>{PLATFORM_UPI_ID}</strong>:
+                    </div>
+                    <a
+                      href={buildUpiLink(calculateTenPercent(unlockModalItem.numeric_value), `Unlock ${unlockModalItem.title}`)}
+                      className="block w-full text-center bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs py-2.5 rounded-lg"
+                    >
+                      Open FamPay / UPI App (INR {calculateTenPercent(unlockModalItem.numeric_value)})
+                    </a>
+                    <input
+                      type="text"
+                      placeholder="Enter 12-digit UPI / FamPay Transaction ID"
+                      value={upiRefInput}
+                      onChange={(e) => setUpiRefInput(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
+                    />
+                  </div>
+                ) : (
+                  <div className="mt-4 text-xs text-slate-600">
+                    Your current SwapCoins balance: <strong>{currentUserCoins} SC</strong>. Confirming deducts{" "}
+                    <strong>{Math.round(unlockModalItem.numeric_value)} SC</strong> total and routes 90% to the seller + 10% to CampusLoop.
+                  </div>
+                )}
+
+                <div className="mt-6 flex gap-3">
+                  <button
+                    onClick={() => {
+                      setUnlockModalItem(null);
+                      setUpiRefInput("");
+                    }}
+                    className="flex-1 border border-slate-300 text-slate-700 font-semibold text-xs py-2.5 rounded-lg hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={confirmUnlockPayment}
+                    disabled={isSubmitting}
+                    className="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs py-2.5 rounded-lg"
+                  >
+                    {isSubmitting ? "Settling..." : "Confirm & Reveal Seller"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Wallet: Buy SwapCoins & Optional Link FamPay/UPI Modal */}
+          {showWalletModal && (
+            <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-4 z-50">
+              <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+                <div className="flex border-b border-slate-200 mb-4 text-xs font-bold">
+                  <button
+                    onClick={() => setWalletTab("topup")}
+                    className={`pb-2.5 px-3 border-b-2 ${walletTab === "topup" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-400"}`}
+                  >
+                    Buy Extra SwapCoins
+                  </button>
+                  <button
+                    onClick={() => setWalletTab("upi")}
+                    className={`pb-2.5 px-3 border-b-2 ${walletTab === "upi" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-400"}`}
+                  >
+                    FamPay / UPI (Optional)
+                  </button>
+                </div>
+
+                {walletTab === "topup" ? (
+                  <form onSubmit={handleBuySwapCoins} className="space-y-4">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs font-semibold text-slate-500">Your Balance ({currentUser.displayRoll})</span>
+                      <span className="text-sm font-extrabold text-amber-600">{currentUserCoins} SwapCoins</span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2.5">
+                      {SWAPCOIN_PACKS.map(pack => (
+                        <button
+                          type="button"
+                          key={pack.id}
+                          onClick={() => setSelectedPack(pack)}
+                          className={`p-3 rounded-lg border text-left transition ${
+                            selectedPack.id === pack.id
+                              ? "border-indigo-600 bg-indigo-50"
+                              : "border-slate-200 hover:border-slate-300"
+                          }`}
+                        >
+                          <div className="text-[10px] font-bold uppercase text-slate-500">{pack.label}</div>
+                          <div className="text-sm font-extrabold text-slate-900 mt-0.5">{pack.coins} SC</div>
+                          <div className="text-xs font-bold text-indigo-600 mt-1">INR {pack.priceINR}</div>
+                        </button>
+                      ))}
+                    </div>
+
+                    <a
+                      href={buildUpiLink(selectedPack.priceINR, `Buy ${selectedPack.coins} SwapCoins`)}
+                      className="block w-full text-center bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs py-2.5 rounded-lg"
+                    >
+                      Pay INR {selectedPack.priceINR} via FamPay / UPI App
+                    </a>
+
+                    <input
+                      type="text"
+                      placeholder="Enter 12-digit UPI / FamPay Transaction ID"
+                      value={topupTxRef}
+                      onChange={(e) => setTopupTxRef(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
+                    />
+
+                    <div className="flex gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowWalletModal(false)}
+                        className="flex-1 border border-slate-300 text-slate-700 font-semibold text-xs py-2.5 rounded-lg"
+                      >
+                        Close
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isSubmitting}
+                        className="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs py-2.5 rounded-lg"
+                      >
+                        Credit {selectedPack.coins} SC
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={saveWalletSettings} className="space-y-4">
+                    <p className="text-xs text-slate-500">
+                      Linking a FamPay or UPI handle is optional. Leave blank if you prefer using SwapCoins only.
+                    </p>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Preferred Payment App</label>
+                      <select
+                        value={tempApp}
+                        onChange={(e) => setTempApp(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                      >
+                        <option value="FamPay">FamPay (FamApp @fam)</option>
+                        <option value="Google Pay">Google Pay (GPay)</option>
+                        <option value="PhonePe">PhonePe</option>
+                        <option value="Paytm">Paytm UPI</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Your UPI ID / Handle (Optional)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g., aarav@fam (or leave empty)"
+                        value={tempUpi}
+                        onChange={(e) => setTempUpi(e.target.value)}
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                      />
+                    </div>
+
+                    <div className="flex gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowWalletModal(false)}
+                        className="flex-1 border border-slate-300 text-slate-700 font-semibold text-xs py-2.5 rounded-lg"
+                      >
+                        Close
+                      </button>
+                      <button
+                        type="submit"
+                        className="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs py-2.5 rounded-lg"
+                      >
+                        Save Preferences
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
